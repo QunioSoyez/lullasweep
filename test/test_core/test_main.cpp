@@ -1,6 +1,12 @@
 #include <unity.h>
 #include "sweep.h"
 #include "blips.h"
+#include "loadout.h"
+#include "messages.h"
+#include "shuffle_bag.h"
+#include "text_wrap.h"
+
+#include <string.h>
 
 void setUp() {}
 void tearDown() {}
@@ -99,6 +105,106 @@ void test_blip_unlit_does_not_fade_or_move() {
     TEST_ASSERT_EQUAL_UINT8(0, f.blips()[2].level);
 }
 
+// ---- shuffle bag ----
+void test_bag_no_repeat_in_cycle() {
+    ShuffleBag bag(30, 7);
+    bool seen[30] = {};
+    for (int i = 0; i < 30; ++i) {
+        size_t v = bag.next();
+        TEST_ASSERT_TRUE(v < 30);
+        TEST_ASSERT_FALSE(seen[v]);
+        seen[v] = true;
+    }
+}
+
+void test_bag_no_repeat_across_refill() {
+    ShuffleBag bag(30, 8);
+    size_t last = bag.next();
+    for (int i = 1; i < 30 * 50; ++i) {
+        size_t v = bag.next();
+        if (i % 30 == 0) TEST_ASSERT_NOT_EQUAL(last, v);
+        last = v;
+    }
+}
+
+// ---- loadout ----
+void test_loadout_phases() {
+    Loadout l;
+    TEST_ASSERT_TRUE(l.tap(0));
+    TEST_ASSERT_EQUAL(LoadoutPhase::Smoke, l.phase(500));
+    TEST_ASSERT_EQUAL(LoadoutPhase::Drop, l.phase(1500));
+    TEST_ASSERT_EQUAL(LoadoutPhase::Open, l.phase(2000));
+    TEST_ASSERT_EQUAL(LoadoutPhase::Card, l.phase(2500));
+    TEST_ASSERT_EQUAL_UINT32(200, l.phaseElapsed(2500));
+    TEST_ASSERT_EQUAL(LoadoutPhase::Idle, l.phase(8400));
+}
+
+void test_loadout_ignores_early_tap() {
+    Loadout l;
+    l.tap(0);
+    TEST_ASSERT_FALSE(l.tap(300));          // during smoke
+    TEST_ASSERT_FALSE(l.tap(1500));         // during drop
+    TEST_ASSERT_FALSE(l.tap(2000));         // during open
+    TEST_ASSERT_EQUAL(LoadoutPhase::Card, l.phase(2500));  // same run, same timeline
+}
+
+void test_loadout_dismiss_card() {
+    Loadout l;
+    l.tap(0);
+    TEST_ASSERT_EQUAL(LoadoutPhase::Card, l.phase(3000));
+    TEST_ASSERT_FALSE(l.tap(3000));         // dismiss, doesn't start a new drop
+    TEST_ASSERT_EQUAL(LoadoutPhase::Idle, l.phase(3001));
+    TEST_ASSERT_TRUE(l.tap(3100));          // next tap starts a new drop
+    TEST_ASSERT_EQUAL(LoadoutPhase::Smoke, l.phase(3200));
+}
+
+void test_loadout_tap_after_auto_return() {
+    Loadout l;
+    l.tap(0);
+    TEST_ASSERT_TRUE(l.tap(9000));          // card timed out at 8300, so this is a new drop
+    TEST_ASSERT_EQUAL(LoadoutPhase::Smoke, l.phase(9100));
+}
+
+void test_loadout_rollover() {
+    Loadout l;
+    const uint32_t t0 = 0xFFFFF000u;
+    l.tap(t0);
+    TEST_ASSERT_EQUAL(LoadoutPhase::Card, l.phase(t0 + 5000));   // wraps past 0
+    TEST_ASSERT_EQUAL(LoadoutPhase::Idle, l.phase(t0 + 8400));
+}
+
+// ---- text wrap ----
+void test_wrap_basic() {
+    auto lines = wrapLines("  You've got   this queen ", 10);
+    TEST_ASSERT_EQUAL(2, (int)lines.size());
+    TEST_ASSERT_EQUAL_STRING("You've got", lines[0].c_str());
+    TEST_ASSERT_EQUAL_STRING("this queen", lines[1].c_str());
+    TEST_ASSERT_EQUAL(0, (int)wrapLines("", 10).size());
+}
+
+void test_wrap_long_word() {
+    auto lines = wrapLines("hi abcdefghijklmnop", 5);
+    TEST_ASSERT_EQUAL(5, (int)lines.size());
+    TEST_ASSERT_EQUAL_STRING("hi", lines[0].c_str());
+    TEST_ASSERT_EQUAL_STRING("abcde", lines[1].c_str());
+    TEST_ASSERT_EQUAL_STRING("fghij", lines[2].c_str());
+    TEST_ASSERT_EQUAL_STRING("klmno", lines[3].c_str());
+    TEST_ASSERT_EQUAL_STRING("p", lines[4].c_str());
+}
+
+// ---- messages ----
+void test_messages_fit() {
+    TEST_ASSERT_TRUE(MESSAGE_COUNT >= 30);
+    for (size_t i = 0; i < MESSAGE_COUNT; ++i) {
+        const char* m = MESSAGES[i];
+        TEST_ASSERT_TRUE_MESSAGE(strlen(m) > 0, "empty message");
+        for (const char* c = m; *c; ++c) {
+            TEST_ASSERT_TRUE_MESSAGE(*c >= 32 && *c <= 126, m);
+        }
+        TEST_ASSERT_TRUE_MESSAGE(wrapLines(m, MESSAGE_LINE_CHARS).size() <= MESSAGE_MAX_LINES, m);
+    }
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_sweep_angle_wraps);
@@ -111,5 +217,15 @@ int main(int, char**) {
     RUN_TEST(test_blip_radius_bounds);
     RUN_TEST(test_blip_cross_at_wrap);
     RUN_TEST(test_blip_unlit_does_not_fade_or_move);
+    RUN_TEST(test_bag_no_repeat_in_cycle);
+    RUN_TEST(test_bag_no_repeat_across_refill);
+    RUN_TEST(test_loadout_phases);
+    RUN_TEST(test_loadout_ignores_early_tap);
+    RUN_TEST(test_loadout_dismiss_card);
+    RUN_TEST(test_loadout_tap_after_auto_return);
+    RUN_TEST(test_loadout_rollover);
+    RUN_TEST(test_wrap_basic);
+    RUN_TEST(test_wrap_long_word);
+    RUN_TEST(test_messages_fit);
     return UNITY_END();
 }

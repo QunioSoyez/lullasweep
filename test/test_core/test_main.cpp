@@ -7,6 +7,7 @@
 #include "text_wrap.h"
 #include "tap_edge.h"
 #include "clock_fmt.h"
+#include "backlight.h"
 
 #include <string.h>
 
@@ -255,6 +256,41 @@ void test_format_clock() {
     TEST_ASSERT_EQUAL_STRING("9:41", formatClock(9, 41).c_str());
 }
 
+// ---- Backlight (clock-based dim) ----
+void test_backlight_target_day_night(void) {
+    TEST_ASSERT_EQUAL_UINT8(BL_NIGHT, backlightTarget(true, 22, 0));   // night starts 22:00
+    TEST_ASSERT_EQUAL_UINT8(BL_DAY,   backlightTarget(true, 21, 59));
+    TEST_ASSERT_EQUAL_UINT8(BL_NIGHT, backlightTarget(true, 0, 0));    // across midnight
+    TEST_ASSERT_EQUAL_UINT8(BL_NIGHT, backlightTarget(true, 6, 59));
+    TEST_ASSERT_EQUAL_UINT8(BL_DAY,   backlightTarget(true, 7, 0));    // day starts 7:00
+    TEST_ASSERT_EQUAL_UINT8(BL_DAY,   backlightTarget(true, 12, 30));
+}
+
+void test_backlight_target_unsynced_is_day(void) {
+    TEST_ASSERT_EQUAL_UINT8(BL_DAY, backlightTarget(false, 23, 0));
+    TEST_ASSERT_EQUAL_UINT8(BL_DAY, backlightTarget(false, 3, 0));
+}
+
+void test_backlight_ramp_rate_limit(void) {
+    BacklightRamp r(BL_DAY);
+    // at most 2 duty steps per 20 ms
+    TEST_ASSERT_EQUAL_UINT8(BL_DAY - 2, r.update(BL_NIGHT, 20));
+    TEST_ASSERT_EQUAL_UINT8(BL_DAY - 2, r.update(BL_NIGHT, 5));   // 5 ms: not a full step yet
+    TEST_ASSERT_EQUAL_UINT8(BL_DAY - 3, r.update(BL_NIGHT, 5));   // 10 ms accumulated -> 1 step
+    // a long gap can't jump past the target
+    TEST_ASSERT_EQUAL_UINT8(BL_NIGHT, r.update(BL_NIGHT, 60000));
+}
+
+void test_backlight_ramp_settles_both_ways(void) {
+    BacklightRamp r(BL_DAY);
+    uint8_t d = 0;
+    for (int i = 0; i < 200; ++i) d = r.update(BL_NIGHT, 20);   // 4 s
+    TEST_ASSERT_EQUAL_UINT8(BL_NIGHT, d);
+    for (int i = 0; i < 200; ++i) d = r.update(BL_DAY, 20);
+    TEST_ASSERT_EQUAL_UINT8(BL_DAY, d);
+    TEST_ASSERT_EQUAL_UINT8(BL_DAY, r.update(BL_DAY, 20));      // stays put at target
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_sweep_angle_wraps);
@@ -282,5 +318,9 @@ int main(int, char**) {
     RUN_TEST(test_tap_spam);
     RUN_TEST(test_tap_rollover);
     RUN_TEST(test_format_clock);
+    RUN_TEST(test_backlight_target_day_night);
+    RUN_TEST(test_backlight_target_unsynced_is_day);
+    RUN_TEST(test_backlight_ramp_rate_limit);
+    RUN_TEST(test_backlight_ramp_settles_both_ways);
     return UNITY_END();
 }

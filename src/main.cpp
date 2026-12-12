@@ -1,5 +1,7 @@
 #include <Arduino.h>
 
+#include "backlight.h"
+#include "backlight_pwm.h"
 #include "blips.h"
 #include "clock_fmt.h"
 #include "display.h"
@@ -20,6 +22,8 @@ uint32_t frames = 0;
 uint64_t drawUsSum = 0;
 uint64_t frameUsSum = 0;
 
+BacklightRamp blRamp(BL_DAY);
+
 BlipField* blips = nullptr;
 uint8_t prevSweep = 0;
 uint32_t prevMs = 0;
@@ -37,6 +41,7 @@ void loadoutBand(TFT_eSprite& band, int y0, uint32_t nowMs) {
 void setup() {
   Serial.begin(115200);
   displayBegin();
+  backlightBegin();
   displaySplash();
   netBegin();  // Wi-Fi connects in the background during the splash
   delay(SPLASH_MS);
@@ -55,14 +60,18 @@ void setup() {
 void loop() {
   const uint32_t t0 = micros();
   const uint32_t now = millis();
+  const uint32_t dtMs = now - prevMs;  // unsigned: safe across millis() rollover
   const uint8_t sweep = sweepAngleAt(now);
-  blips->update(prevSweep, sweep, now - prevMs);  // unsigned: safe across millis() rollover
+  blips->update(prevSweep, sweep, dtMs);
   prevSweep = sweep;
   prevMs = now;
 
   netLoop();
-  int hour24, minute;
-  radarSetClock(netTime(hour24, minute) ? formatClock(hour24, minute).c_str() : "");
+  int hour24 = 0, minute = 0;
+  const bool timeKnown = netTime(hour24, minute);
+  radarSetClock(timeKnown ? formatClock(hour24, minute).c_str() : "");
+  // Dim 22:00-7:00, full brightness by day (and until the clock syncs); fades over ~2 s.
+  backlightSet(blRamp.update(backlightTarget(timeKnown, hour24, minute), dtMs));
 
   // Tap: Idle starts a drop, the card dismisses, smoke/drop/open ignore it.
   if (touchTapped() && loadout.tap(now)) {
@@ -78,9 +87,10 @@ void loop() {
   ++frames;
 
   if (now - statStartMs >= 1000) {
-    Serial.printf("FPS: %lu  draw: %lu us  frame: %lu us  free heap: %lu\n",
+    Serial.printf("FPS: %lu  draw: %lu us  frame: %lu us  free heap: %lu  bl: %u\n",
                   (unsigned long)frames, (unsigned long)(drawUsSum / frames),
-                  (unsigned long)(frameUsSum / frames), (unsigned long)ESP.getFreeHeap());
+                  (unsigned long)(frameUsSum / frames), (unsigned long)ESP.getFreeHeap(),
+                  (unsigned)blRamp.duty());
     frames = 0;
     drawUsSum = frameUsSum = 0;
     statStartMs = now;

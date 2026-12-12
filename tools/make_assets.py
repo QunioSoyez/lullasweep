@@ -2,13 +2,16 @@
 """LullaSweep asset generator.
 
 Reads assets_src/lulla.jpg and writes, into src/assets/:
-  radar_bg.h   - full 320x240 RGB565 background (grid rings + crosshair, photo area dark)
-  photo.h      - 110x110 RGB565 pink-duotone photo + 8-bit round mask (anti-aliased edge)
+  radar_bg.h   - full 320x240 background (grid rings + spokes), RGB565 BYTE-SWAPPED
+                 (sprite buffer order, so plain copies need no swap on the board)
+  heart.h      - 8-bit anti-aliased mask of the pulsing center heart
+  photo.h      - splash_photo: round pink-duotone photo with ring, pre-composited on the
+                 background colour (boot splash); card_photo: small round photo
+                 pre-composited on the message-card colour. Both plain RGB565.
   angle_lut.h  - 232x232 table: angle (0-255, 0 = straight up, clockwise) of each pixel
                  around the radar center
-and two previews into assets_src/:
-  preview_photo.png   - the tinted photo, 3x size
-  preview_screen.png  - the whole screen with one sample sweep trail, 2x size
+and previews into assets_src/ (preview_photo.png = splash, preview_card_photo.png,
+preview_screen.png = radar with one sample trail and the heart at full brightness).
 
 Run from the lullasweep folder:  python tools/make_assets.py
 Needs Pillow (pip install pillow). RGB565 values are stored in normal (not byte-swapped) order.
@@ -26,10 +29,13 @@ PREV = ROOT / "assets_src"
 W, H = 320, 240
 CX, CY = 160, 120
 R_OUTER = 116
-R_PHOTO_RING = 58
-PHOTO = 110                 # photo is PHOTO x PHOTO, centered on (CX, CY)
 LUT = 232                   # angle table covers 2*R_OUTER square
-RINGS = (58, 80, 100, 116)
+RINGS = (29, 58, 87, 116)
+SPOKE_START = 18            # spokes start outside the center heart
+HEART = 28                  # heart mask is HEART x HEART, centered on (CX, CY)
+SPLASH = 180                # boot splash photo (incl. ring), centered on screen
+SPLASH_RING = 4             # ring width around the splash photo
+CARD_PHOTO = 56             # small round photo on the loadout card
 
 # ---- Palette ----
 BG = (0x0D, 0x02, 0x08)
@@ -38,6 +44,8 @@ SWEEP = (0xFF, 0x4F, 0xA3)
 DUO_DARK = (0x2A, 0x0A, 0x1F)
 DUO_MID = (0xFF, 0x4F, 0xA3)
 DUO_LIGHT = (0xFF, 0xE0, 0xEF)
+CARD = (0xFF, 0xD6, 0xEA)
+HEART_LIT = (0xFF, 0x8C, 0xC6)
 
 # ---- Photo tint knobs (tune these for the approval gate) ----
 AUTOCONTRAST_CUTOFF = 1     # % of darkest/lightest pixels clipped before mapping
@@ -57,6 +65,10 @@ def rgb565(c):
     return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
 
 
+def swap16(v):
+    return ((v >> 8) | (v << 8)) & 0xFFFF
+
+
 def lerp(a, b, t):
     return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
 
@@ -72,19 +84,44 @@ def duotone_lut():
     return lut
 
 
-def make_photo():
+def round_mask(size, inset=0.0):
+    big = size * SUPERSAMPLE
+    m = Image.new("L", (big, big), 0)
+    i = inset * SUPERSAMPLE
+    ImageDraw.Draw(m).ellipse((i, i, big - 1 - i, big - 1 - i), fill=255)
+    return m.resize((size, size), Image.LANCZOS)
+
+
+def tinted_photo(size):
     im = Image.open(SRC).convert("RGB")
-    im = ImageOps.fit(im, (PHOTO, PHOTO), Image.LANCZOS, centering=(0.5, 0.5))
+    im = ImageOps.fit(im, (size, size), Image.LANCZOS, centering=(0.5, 0.5))
     lum = ImageOps.autocontrast(im.convert("L"), cutoff=AUTOCONTRAST_CUTOFF)
     lut = duotone_lut()
-    tinted = Image.new("RGB", (PHOTO, PHOTO))
+    tinted = Image.new("RGB", (size, size))
     tinted.putdata([lut[v] for v in pixels(lum)])
+    return tinted
 
-    big = PHOTO * SUPERSAMPLE
+
+def framed_photo(size, ring, ring_col, under_col):
+    """Round tinted photo with a pink ring, pre-composited on a solid colour."""
+    out = Image.new("RGB", (size, size), under_col)
+    out.paste(Image.new("RGB", (size, size), ring_col), (0, 0), round_mask(size))
+    out.paste(tinted_photo(size), (0, 0), round_mask(size, inset=ring))
+    return out
+
+
+def make_heart():
+    """Anti-aliased heart mask: two circles + a triangle, supersampled."""
+    s = SUPERSAMPLE
+    big = HEART * s
     m = Image.new("L", (big, big), 0)
-    ImageDraw.Draw(m).ellipse((0, 0, big - 1, big - 1), fill=255)
-    mask = m.resize((PHOTO, PHOTO), Image.LANCZOS)
-    return tinted, mask
+    d = ImageDraw.Draw(m)
+    r = big * 0.25
+    top = big * 0.30
+    d.ellipse((big * 0.04, top - r, big * 0.04 + 2 * r, top + r), fill=255)
+    d.ellipse((big * 0.96 - 2 * r, top - r, big * 0.96, top + r), fill=255)
+    d.polygon([(big * 0.06, top + r * 0.35), (big * 0.94, top + r * 0.35), (big * 0.5, big * 0.92)], fill=255)
+    return m.resize((HEART, HEART), Image.LANCZOS)
 
 
 def make_background():
@@ -98,7 +135,7 @@ def make_background():
     for k in range(8):
         a = math.radians(k * 45)
         col = GRID if k % 2 == 0 else faint
-        x0, y0 = CX + R_PHOTO_RING * math.sin(a), CY - R_PHOTO_RING * math.cos(a)
+        x0, y0 = CX + SPOKE_START * math.sin(a), CY - SPOKE_START * math.cos(a)
         x1, y1 = CX + R_OUTER * math.sin(a), CY - R_OUTER * math.cos(a)
         d.line((x0 * s, y0 * s, x1 * s, y1 * s), fill=col, width=s)
     return img.resize((W, H), Image.LANCZOS)
@@ -139,28 +176,35 @@ def header(path, guard, body_writer):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    photo, mask = make_photo()
     bg = make_background()
+    heart = make_heart()
+    splash = framed_photo(SPLASH, SPLASH_RING, SWEEP, BG)
+    card = framed_photo(CARD_PHOTO, 2, SWEEP, CARD)
     angles = make_angle_lut()
 
-    bg565 = [rgb565(p) for p in pixels(bg)]
-    ph565 = [rgb565(p) for p in pixels(photo)]
-    mk = pixels(mask)
-
     header(OUT / "radar_bg.h", "RADAR_BG", lambda f: (
-        f.write(f"// {W}x{H} RGB565, row-major\n"),
-        write_array(f, "uint16_t", "radar_bg", bg565, 16, "0x{:04X}")))
+        f.write(f"// {W}x{H} RGB565, row-major, BYTE-SWAPPED (sprite buffer order)\n"),
+        write_array(f, "uint16_t", "radar_bg", [swap16(rgb565(p)) for p in pixels(bg)], 16, "0x{:04X}")))
+    header(OUT / "heart.h", "HEART", lambda f: (
+        f.write(f"#define HEART_SIZE {HEART}\n#define HEART_X {CX - HEART // 2}\n#define HEART_Y {CY - HEART // 2}\n\n"),
+        write_array(f, "uint8_t", "heart_mask", pixels(heart), 28, "{}")))
     header(OUT / "photo.h", "PHOTO", lambda f: (
-        f.write(f"#define PHOTO_SIZE {PHOTO}\n#define PHOTO_X {CX - PHOTO // 2}\n#define PHOTO_Y {CY - PHOTO // 2}\n\n"),
-        write_array(f, "uint16_t", "photo", ph565, 16, "0x{:04X}"),
-        write_array(f, "uint8_t", "photo_mask", mk, 24, "{}")))
+        f.write("// Plain RGB565 (use with setSwapBytes(true) / pushImage)\n"),
+        f.write(f"#define SPLASH_SIZE {SPLASH}\n#define CARD_PHOTO_SIZE {CARD_PHOTO}\n\n"),
+        write_array(f, "uint16_t", "splash_photo", [rgb565(p) for p in pixels(splash)], 16, "0x{:04X}"),
+        write_array(f, "uint16_t", "card_photo", [rgb565(p) for p in pixels(card)], 16, "0x{:04X}")))
     header(OUT / "angle_lut.h", "ANGLE_LUT", lambda f: (
         f.write(f"#define ANGLE_LUT_SIZE {LUT}\n#define ANGLE_LUT_X {CX - LUT // 2}\n#define ANGLE_LUT_Y {CY - LUT // 2}\n\n"),
         write_array(f, "uint8_t", "angle_lut", angles, 24, "{}")))
 
     # ---- previews ----
     PREV.mkdir(exist_ok=True)
-    photo.resize((PHOTO * 3, PHOTO * 3), Image.NEAREST).save(PREV / "preview_photo.png")
+    sp = Image.new("RGB", (W, H), BG)
+    sp.paste(splash, ((W - SPLASH) // 2, (H - SPLASH) // 2))
+    sp.resize((W * 2, H * 2), Image.NEAREST).save(PREV / "preview_photo.png")
+    cp = Image.new("RGB", (CARD_PHOTO + 40, CARD_PHOTO + 40), CARD)
+    cp.paste(card, (20, 20))
+    cp.resize((cp.width * 4, cp.height * 4), Image.NEAREST).save(PREV / "preview_card_photo.png")
 
     screen = bg.copy()
     px = screen.load()
@@ -168,22 +212,16 @@ def main():
     for y in range(H):
         for x in range(W):
             r2 = (x + 0.5 - CX) ** 2 + (y + 0.5 - CY) ** 2
-            if R_PHOTO_RING ** 2 < r2 <= R_OUTER ** 2:
+            if r2 <= R_OUTER ** 2:
                 t = trail_level(pixel_angle(x, y), sweep)
                 if t:
                     px[x, y] = lerp(px[x, y], SWEEP, t / 255)
-    screen.paste(photo, (CX - PHOTO // 2, CY - PHOTO // 2), mask)
-    s = SUPERSAMPLE
-    ring = Image.new("L", (W * s, H * s), 0)
-    r = R_PHOTO_RING
-    ImageDraw.Draw(ring).ellipse(((CX - r) * s, (CY - r) * s, (CX + r) * s, (CY + r) * s), outline=255, width=2 * s)
-    ring = ring.resize((W, H), Image.LANCZOS)
-    screen.paste(Image.new("RGB", (W, H), SWEEP), (0, 0), ring)
+    screen.paste(Image.new("RGB", (HEART, HEART), HEART_LIT), (CX - HEART // 2, CY - HEART // 2), heart)
     screen.resize((W * 2, H * 2), Image.NEAREST).save(PREV / "preview_screen.png")
 
-    for p in ("radar_bg.h", "photo.h", "angle_lut.h"):
+    for p in ("radar_bg.h", "heart.h", "photo.h", "angle_lut.h"):
         print(f"wrote src/assets/{p} ({(OUT / p).stat().st_size // 1024} KB)")
-    print("wrote assets_src/preview_photo.png, assets_src/preview_screen.png")
+    print("wrote previews in assets_src/")
 
 
 if __name__ == "__main__":

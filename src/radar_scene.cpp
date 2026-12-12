@@ -20,6 +20,10 @@ constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
 constexpr uint16_t SWEEP_COL = rgb(0xFF, 0x4F, 0xA3);
 constexpr uint16_t HEART_DARK = rgb(0x5A, 0x1A, 0x3C);
 constexpr uint16_t HEART_LIT = rgb(0xFF, 0x8C, 0xC6);
+constexpr uint16_t BLIP_COL = rgb(0xFF, 0x8C, 0xC6);
+
+const Blip* gBlips = nullptr;
+size_t gBlipCount = 0;
 
 // Blend RGB565 a -> b by t (0..255). Plain (unswapped) values.
 inline uint16_t blend(uint16_t a, uint16_t b, uint32_t t) {
@@ -34,7 +38,31 @@ inline uint16_t blend(uint16_t a, uint16_t b, uint32_t t) {
 // Sprite buffers (and radar_bg) hold byte-swapped RGB565.
 inline uint16_t swap16(uint16_t c) { return (uint16_t)((c >> 8) | (c << 8)); }
 
+// Blend the small heart mask for one blip into the band rows it overlaps.
+void drawBlip(uint16_t* buf, int y0, const Blip& b) {
+  const float a = b.angle * (2.0f * (float)M_PI / 256.0f);
+  const int bx = (int)lroundf(CX + b.radius * sinf(a)) - BLIP_SIZE / 2;
+  const int by = (int)lroundf(CY - b.radius * cosf(a)) - BLIP_SIZE / 2;
+  for (int j = 0; j < BLIP_SIZE; ++j) {
+    const int row = by + j - y0;
+    if ((unsigned)row >= (unsigned)BAND_H) continue;
+    for (int i = 0; i < BLIP_SIZE; ++i) {
+      const int x = bx + i;
+      if ((unsigned)x >= (unsigned)SCREEN_W) continue;
+      const uint32_t alpha = (uint32_t)blip_mask[j * BLIP_SIZE + i] * b.level / 255;
+      if (!alpha) continue;
+      uint16_t& px = buf[row * SCREEN_W + x];
+      px = swap16(blend(swap16(px), BLIP_COL, alpha));
+    }
+  }
+}
+
 }  // namespace
+
+void radarSetBlips(const Blip* blips, size_t count) {
+  gBlips = blips;
+  gBlipCount = count;
+}
 
 void radarDrawBand(TFT_eSprite& band, int y0, uint32_t nowMs) {
   uint16_t* buf = (uint16_t*)band.getPointer();
@@ -78,5 +106,9 @@ void radarDrawBand(TFT_eSprite& band, int y0, uint32_t nowMs) {
       }
       out[x] = c;
     }
+  }
+
+  for (size_t i = 0; i < gBlipCount; ++i) {
+    if (gBlips[i].level) drawBlip(buf, y0, gBlips[i]);
   }
 }

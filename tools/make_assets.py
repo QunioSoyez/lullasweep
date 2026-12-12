@@ -4,7 +4,7 @@
 Reads assets_src/lulla.jpg and writes, into src/assets/:
   radar_bg.h   - full 320x240 background (grid rings + spokes), RGB565 BYTE-SWAPPED
                  (sprite buffer order, so plain copies need no swap on the board)
-  heart.h      - 8-bit anti-aliased mask of the pulsing center heart
+  heart.h      - 8-bit anti-aliased masks: the pulsing center heart and the small blip heart
   photo.h      - splash_photo: round pink-duotone photo with ring, pre-composited on the
                  background colour (boot splash); card_photo: small round photo
                  pre-composited on the message-card colour. Both plain RGB565.
@@ -33,6 +33,7 @@ LUT = 232                   # angle table covers 2*R_OUTER square
 RINGS = (29, 58, 87, 116)
 SPOKE_START = 18            # spokes start outside the center heart
 HEART = 28                  # heart mask is HEART x HEART, centered on (CX, CY)
+BLIP = 11                   # small heart "contact" mask
 SPLASH = 180                # boot splash photo (incl. ring), centered on screen
 SPLASH_RING = 4             # ring width around the splash photo
 CARD_PHOTO = 56             # small round photo on the loadout card
@@ -110,10 +111,10 @@ def framed_photo(size, ring, ring_col, under_col):
     return out
 
 
-def make_heart():
+def make_heart(size=HEART):
     """Anti-aliased heart mask: two circles + a triangle, supersampled."""
     s = SUPERSAMPLE
-    big = HEART * s
+    big = size * s
     m = Image.new("L", (big, big), 0)
     d = ImageDraw.Draw(m)
     r = big * 0.25
@@ -121,7 +122,7 @@ def make_heart():
     d.ellipse((big * 0.04, top - r, big * 0.04 + 2 * r, top + r), fill=255)
     d.ellipse((big * 0.96 - 2 * r, top - r, big * 0.96, top + r), fill=255)
     d.polygon([(big * 0.06, top + r * 0.35), (big * 0.94, top + r * 0.35), (big * 0.5, big * 0.92)], fill=255)
-    return m.resize((HEART, HEART), Image.LANCZOS)
+    return m.resize((size, size), Image.LANCZOS)
 
 
 def make_background():
@@ -187,7 +188,9 @@ def main():
         write_array(f, "uint16_t", "radar_bg", [swap16(rgb565(p)) for p in pixels(bg)], 16, "0x{:04X}")))
     header(OUT / "heart.h", "HEART", lambda f: (
         f.write(f"#define HEART_SIZE {HEART}\n#define HEART_X {CX - HEART // 2}\n#define HEART_Y {CY - HEART // 2}\n\n"),
-        write_array(f, "uint8_t", "heart_mask", pixels(heart), 28, "{}")))
+        write_array(f, "uint8_t", "heart_mask", pixels(heart), 28, "{}"),
+        f.write(f"#define BLIP_SIZE {BLIP}\n\n"),
+        write_array(f, "uint8_t", "blip_mask", pixels(make_heart(BLIP)), BLIP, "{}")))
     header(OUT / "photo.h", "PHOTO", lambda f: (
         f.write("// Plain RGB565 (use with setSwapBytes(true) / pushImage)\n"),
         f.write(f"#define SPLASH_SIZE {SPLASH}\n#define CARD_PHOTO_SIZE {CARD_PHOTO}\n\n"),

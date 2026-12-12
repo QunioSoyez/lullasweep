@@ -20,10 +20,13 @@ constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
 // Plain RGB565. TFT_eSprite drawing calls take plain colours and swap them itself.
 constexpr uint16_t BG_COL = rgb(0x0D, 0x02, 0x08);
 constexpr uint16_t SMOKE_COL = rgb(0xFF, 0x4F, 0xA3);
-constexpr uint16_t SMOKE_LIGHT = rgb(0xFF, 0x8C, 0xC6);
-constexpr uint16_t CRATE_COL = rgb(0xFF, 0x4F, 0xA3);
-constexpr uint16_t LID_COL = rgb(0xD6, 0x3A, 0x87);
-constexpr uint16_t CRATE_EDGE = rgb(0x5A, 0x1A, 0x3C);
+constexpr uint16_t SMOKE_LIGHT = rgb(0xF5, 0xF0, 0xF2);  // soft white puffs
+// Gold crate, like a real loadout drop, with a pink heart on the front.
+constexpr uint16_t CRATE_COL = rgb(0xF2, 0xA9, 0x3B);
+constexpr uint16_t LID_COL = rgb(0xD9, 0x8A, 0x1E);
+constexpr uint16_t CRATE_EDGE = rgb(0x5A, 0x34, 0x10);
+constexpr uint16_t CRATE_HEART = rgb(0xFF, 0x4F, 0xA3);
+constexpr uint16_t CARD_EDGE = rgb(0xF2, 0xA9, 0x3B);  // gold border + photo ring
 constexpr uint16_t CARD_COL = rgb(0xFF, 0xD6, 0xEA);
 constexpr uint16_t TEXT_COL = rgb(0x2A, 0x0A, 0x1F);
 constexpr uint16_t SHADOW_COL = rgb(0x2A, 0x0A, 0x1F);
@@ -102,7 +105,7 @@ void drawCrateBody(TFT_eSprite& band, int y0, int lidTop) {
   band.drawRoundRect(x, y, CRATE_W, BODY_H, 6, CRATE_EDGE);
   band.drawFastVLine(x + 22, y + 2, BODY_H - 4, CRATE_EDGE);  // slats
   band.drawFastVLine(x + CRATE_W - 23, y + 2, BODY_H - 4, CRATE_EDGE);
-  drawHeart(band, CX, y + BODY_H / 2 - 2, CARD_COL);
+  drawHeart(band, CX, y + BODY_H / 2 - 2, CRATE_HEART);
 }
 
 void drawLid(TFT_eSprite& band, int y0, int lidTop, uint16_t col) {
@@ -130,8 +133,8 @@ void drawCard(TFT_eSprite& band, int y0, uint32_t e) {
   if (!inBand(y0, cardY, cardH)) return;
 
   band.fillRoundRect(CARD_X, cardY - y0, CARD_W, cardH, 12, CARD_COL);
-  band.drawRoundRect(CARD_X, cardY - y0, CARD_W, cardH, 12, SMOKE_COL);
-  band.drawRoundRect(CARD_X + 1, cardY - y0 + 1, CARD_W - 2, cardH - 2, 11, SMOKE_COL);
+  band.drawRoundRect(CARD_X, cardY - y0, CARD_W, cardH, 12, CARD_EDGE);
+  band.drawRoundRect(CARD_X + 1, cardY - y0 + 1, CARD_W - 2, cardH - 2, 11, CARD_EDGE);
 
   // Round photo: pre-composited on the card colour, so it's a plain square copy.
   uint16_t* buf = (uint16_t*)band.getPointer();
@@ -143,6 +146,9 @@ void drawCard(TFT_eSprite& band, int y0, uint32_t e) {
     uint16_t* dst = &buf[row * SCREEN_W + px];
     for (int i = 0; i < CARD_PHOTO_SIZE; ++i) dst[i] = swap16(src[i]);
   }
+  const int pr = CARD_PHOTO_SIZE / 2;  // gold ring just outside the photo
+  band.drawCircle(CX, py + pr - y0, pr, CARD_EDGE);
+  band.drawCircle(CX, py + pr - y0, pr + 1, CARD_EDGE);
 
   band.setFreeFont(&FreeSansBold9pt7b);
   band.setTextColor(TEXT_COL);  // transparent background

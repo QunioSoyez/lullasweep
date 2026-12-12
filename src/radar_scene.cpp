@@ -20,9 +20,9 @@ constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
 constexpr uint16_t SWEEP_COL = rgb(0xFF, 0x4F, 0xA3);
 constexpr uint16_t HEART_DARK = rgb(0x5A, 0x1A, 0x3C);
 constexpr uint16_t HEART_LIT = rgb(0xFF, 0x8C, 0xC6);
-constexpr uint16_t BLIP_COL = rgb(0xFF, 0x8C, 0xC6);
+constexpr uint16_t BLIP_COL = rgb(0x7C, 0xFF, 0xCB);  // mint accent
 
-constexpr uint16_t CLOCK_COL = rgb(0xFF, 0xD6, 0xEA);
+constexpr uint16_t CLOCK_COL = rgb(0x7C, 0xFF, 0xCB);  // mint accent
 constexpr int CLOCK_RIGHT = SCREEN_W - 4, CLOCK_BOTTOM = SCREEN_H - 3;
 constexpr int CLOCK_FONT = 2, CLOCK_FONT_H = 16;
 char gClock[8] = "";

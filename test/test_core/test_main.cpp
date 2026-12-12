@@ -8,6 +8,7 @@
 #include "tap_edge.h"
 #include "clock_fmt.h"
 #include "backlight.h"
+#include "led_color.h"
 
 #include <string.h>
 
@@ -291,6 +292,26 @@ void test_backlight_ramp_settles_both_ways(void) {
     TEST_ASSERT_EQUAL_UINT8(BL_DAY, r.update(BL_DAY, 20));      // stays put at target
 }
 
+// ---- Pink LED ----
+void test_led_pink_full(void) {
+    LedRgb c = pinkLed(255, 255);
+    TEST_ASSERT_EQUAL_UINT8(255, c.r);
+    TEST_ASSERT_EQUAL_UINT8(0, c.g);
+    TEST_ASSERT_UINT8_WITHIN(1, 89, c.b);   // ~35% of red
+}
+
+void test_led_off_at_zero(void) {
+    LedRgb c = pinkLed(0, 255);
+    TEST_ASSERT_EQUAL_UINT8(0, c.r);
+    TEST_ASSERT_EQUAL_UINT8(0, c.b);
+}
+
+void test_led_dims_with_backlight(void) {
+    LedRgb c = pinkLed(255, BL_NIGHT);      // night: LED tops out at the backlight level
+    TEST_ASSERT_EQUAL_UINT8(BL_NIGHT, c.r);
+    TEST_ASSERT_UINT8_WITHIN(1, 14, c.b);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_sweep_angle_wraps);
@@ -322,5 +343,8 @@ int main(int, char**) {
     RUN_TEST(test_backlight_target_unsynced_is_day);
     RUN_TEST(test_backlight_ramp_rate_limit);
     RUN_TEST(test_backlight_ramp_settles_both_ways);
+    RUN_TEST(test_led_pink_full);
+    RUN_TEST(test_led_off_at_zero);
+    RUN_TEST(test_led_dims_with_backlight);
     return UNITY_END();
 }

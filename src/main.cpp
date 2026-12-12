@@ -5,6 +5,8 @@
 #include "blips.h"
 #include "clock_fmt.h"
 #include "display.h"
+#include "led.h"
+#include "led_color.h"
 #include "loadout.h"
 #include "loadout_scene.h"
 #include "net.h"
@@ -42,6 +44,7 @@ void setup() {
   Serial.begin(115200);
   displayBegin();
   backlightBegin();
+  ledBegin();
   displaySplash();
   netBegin();  // Wi-Fi connects in the background during the splash
   delay(SPLASH_MS);
@@ -71,7 +74,10 @@ void loop() {
   const bool timeKnown = netTime(hour24, minute);
   radarSetClock(timeKnown ? formatClock(hour24, minute).c_str() : "");
   // Dim 22:00-7:00, full brightness by day (and until the clock syncs); fades over ~2 s.
-  backlightSet(blRamp.update(backlightTarget(timeKnown, hour24, minute), dtMs));
+  const uint8_t blDuty = blRamp.update(backlightTarget(timeKnown, hour24, minute), dtMs);
+  backlightSet(blDuty);
+  // Pink LED beats with the center heart, dimmed along with the screen at night.
+  ledSet(pinkLed(heartLevel(now), blDuty));
 
   // Tap: Idle starts a drop, the card dismisses, smoke/drop/open ignore it.
   if (touchTapped() && loadout.tap(now)) {

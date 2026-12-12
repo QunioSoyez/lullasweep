@@ -5,6 +5,7 @@
 #include "messages.h"
 #include "shuffle_bag.h"
 #include "text_wrap.h"
+#include "tap_edge.h"
 
 #include <string.h>
 
@@ -205,6 +206,45 @@ void test_messages_fit() {
     }
 }
 
+// ---- tap edge ----
+void test_tap_fires_once_per_press() {
+    TapEdge t;
+    TEST_ASSERT_FALSE(t.update(false, 0));
+    TEST_ASSERT_TRUE(t.update(true, 10));             // press edge
+    for (uint32_t ms = 20; ms < 2000; ms += 10) TEST_ASSERT_FALSE(t.update(true, ms));  // held
+}
+
+void test_tap_release_bounce_ignored() {
+    TapEdge t;
+    TEST_ASSERT_TRUE(t.update(true, 0));
+    TEST_ASSERT_FALSE(t.update(false, 100));          // brief lift (resistive jitter)
+    TEST_ASSERT_FALSE(t.update(false, 130));
+    TEST_ASSERT_FALSE(t.update(true, 140));           // < 50 ms released: same press
+    TEST_ASSERT_FALSE(t.update(false, 200));
+    TEST_ASSERT_FALSE(t.update(false, 249));
+    TEST_ASSERT_TRUE(t.update(true, 260));            // released >= 50 ms: new tap
+}
+
+void test_tap_spam() {
+    TapEdge t;
+    int taps = 0;
+    for (int i = 0; i < 20; ++i) {                    // 20 taps: 60 ms down, 60 ms up
+        const uint32_t base = i * 120;
+        for (uint32_t ms = 0; ms < 60; ms += 10) taps += t.update(true, base + ms);
+        for (uint32_t ms = 60; ms < 120; ms += 10) taps += t.update(false, base + ms);
+    }
+    TEST_ASSERT_EQUAL_INT(20, taps);
+}
+
+void test_tap_rollover() {
+    TapEdge t;
+    TEST_ASSERT_TRUE(t.update(true, 0xFFFFFFE0u));
+    TEST_ASSERT_FALSE(t.update(false, 0xFFFFFFF0u));
+    TEST_ASSERT_FALSE(t.update(false, 0x00000010u));  // 32 ms after release, across the wrap
+    TEST_ASSERT_FALSE(t.update(false, 0x00000030u));   // 64 ms released: re-armed, no tap yet
+    TEST_ASSERT_TRUE(t.update(true, 0x00000040u));    // 80 ms released: new tap
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_sweep_angle_wraps);
@@ -227,5 +267,9 @@ int main(int, char**) {
     RUN_TEST(test_wrap_basic);
     RUN_TEST(test_wrap_long_word);
     RUN_TEST(test_messages_fit);
+    RUN_TEST(test_tap_fires_once_per_press);
+    RUN_TEST(test_tap_release_bounce_ignored);
+    RUN_TEST(test_tap_spam);
+    RUN_TEST(test_tap_rollover);
     return UNITY_END();
 }

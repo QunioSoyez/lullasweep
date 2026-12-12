@@ -2,8 +2,13 @@
 
 #include "blips.h"
 #include "display.h"
+#include "loadout.h"
+#include "loadout_scene.h"
+#include "messages.h"
 #include "radar_scene.h"
+#include "shuffle_bag.h"
 #include "sweep.h"
+#include "touch.h"
 
 namespace {
 constexpr uint32_t SPLASH_MS = 3000;
@@ -16,6 +21,15 @@ uint64_t frameUsSum = 0;
 BlipField* blips = nullptr;
 uint8_t prevSweep = 0;
 uint32_t prevMs = 0;
+
+Loadout loadout;
+ShuffleBag* bag = nullptr;
+LoadoutPhase phase = LoadoutPhase::Idle;
+uint32_t phaseElapsed = 0;
+
+void loadoutBand(TFT_eSprite& band, int y0, uint32_t nowMs) {
+  loadoutDrawBand(band, y0, nowMs, phase, phaseElapsed);
+}
 }  // namespace
 
 void setup() {
@@ -24,8 +38,11 @@ void setup() {
   displaySplash();
   delay(SPLASH_MS);
 
+  touchBegin();
   static BlipField field(esp_random());
   blips = &field;
+  static ShuffleBag messageBag(MESSAGE_COUNT, esp_random());
+  bag = &messageBag;
   radarSetBlips(blips->blips(), blips->count());
   prevMs = millis();
   prevSweep = sweepAngleAt(prevMs);
@@ -40,7 +57,16 @@ void loop() {
   prevSweep = sweep;
   prevMs = now;
 
-  drawUsSum += displayFrame(radarDrawBand, now);
+  // Tap: Idle starts a drop, the card dismisses, smoke/drop/open ignore it.
+  if (touchTapped() && loadout.tap(now)) {
+    const size_t msg = bag->next();
+    loadoutSceneStart(msg);
+    Serial.printf("Loadout drop: message %u\n", (unsigned)msg);
+  }
+  phase = loadout.phase(now);
+  phaseElapsed = loadout.phaseElapsed(now);
+
+  drawUsSum += displayFrame(phase == LoadoutPhase::Idle ? radarDrawBand : loadoutBand, now);
   frameUsSum += micros() - t0;
   ++frames;
 

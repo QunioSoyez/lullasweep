@@ -1,9 +1,11 @@
 #include <Arduino.h>
 
 #include "blips.h"
+#include "clock_fmt.h"
 #include "display.h"
 #include "loadout.h"
 #include "loadout_scene.h"
+#include "net.h"
 #include "messages.h"
 #include "radar_scene.h"
 #include "shuffle_bag.h"
@@ -36,6 +38,7 @@ void setup() {
   Serial.begin(115200);
   displayBegin();
   displaySplash();
+  netBegin();  // Wi-Fi connects in the background during the splash
   delay(SPLASH_MS);
 
   touchBegin();
@@ -56,6 +59,10 @@ void loop() {
   blips->update(prevSweep, sweep, now - prevMs);  // unsigned: safe across millis() rollover
   prevSweep = sweep;
   prevMs = now;
+
+  netLoop();
+  int hour24, minute;
+  radarSetClock(netTime(hour24, minute) ? formatClock(hour24, minute).c_str() : "");
 
   // Tap: Idle starts a drop, the card dismisses, smoke/drop/open ignore it.
   if (touchTapped() && loadout.tap(now)) {

@@ -22,6 +22,11 @@ constexpr uint16_t HEART_DARK = rgb(0x5A, 0x1A, 0x3C);
 constexpr uint16_t HEART_LIT = rgb(0xFF, 0x8C, 0xC6);
 constexpr uint16_t BLIP_COL = rgb(0xFF, 0x8C, 0xC6);
 
+constexpr uint16_t CLOCK_COL = rgb(0xFF, 0xD6, 0xEA);
+constexpr int CLOCK_RIGHT = SCREEN_W - 4, CLOCK_BOTTOM = SCREEN_H - 3;
+constexpr int CLOCK_FONT = 2, CLOCK_FONT_H = 16;
+char gClock[8] = "";
+
 const Blip* gBlips = nullptr;
 size_t gBlipCount = 0;
 
@@ -58,6 +63,11 @@ void drawBlip(uint16_t* buf, int y0, const Blip& b) {
 }
 
 }  // namespace
+
+void radarSetClock(const char* text) {
+  strncpy(gClock, text, sizeof gClock - 1);
+  gClock[sizeof gClock - 1] = '\0';
+}
 
 void radarSetBlips(const Blip* blips, size_t count) {
   gBlips = blips;
@@ -110,5 +120,13 @@ void radarDrawBand(TFT_eSprite& band, int y0, uint32_t nowMs) {
 
   for (size_t i = 0; i < gBlipCount; ++i) {
     if (gBlips[i].level) drawBlip(buf, y0, gBlips[i]);
+  }
+
+  // Clock, bottom-right (outside the radar disc, on plain background).
+  if (gClock[0] && CLOCK_BOTTOM - CLOCK_FONT_H < y0 + BAND_H && CLOCK_BOTTOM > y0) {
+    band.setTextFont(CLOCK_FONT);
+    band.setTextColor(CLOCK_COL);  // transparent background
+    band.setTextDatum(BR_DATUM);
+    band.drawString(gClock, CLOCK_RIGHT, CLOCK_BOTTOM - y0);
   }
 }

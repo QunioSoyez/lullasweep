@@ -6,6 +6,7 @@
 #include "shuffle_bag.h"
 #include "text_wrap.h"
 #include "tap_edge.h"
+#include "clock_fmt.h"
 
 #include <string.h>
 
@@ -245,6 +246,15 @@ void test_tap_rollover() {
     TEST_ASSERT_TRUE(t.update(true, 0x00000040u));    // 80 ms released: new tap
 }
 
+// ---- clock ----
+void test_format_clock() {
+    TEST_ASSERT_EQUAL_STRING("12:00", formatClock(0, 0).c_str());
+    TEST_ASSERT_EQUAL_STRING("1:05", formatClock(1, 5).c_str());
+    TEST_ASSERT_EQUAL_STRING("12:30", formatClock(12, 30).c_str());
+    TEST_ASSERT_EQUAL_STRING("11:59", formatClock(23, 59).c_str());
+    TEST_ASSERT_EQUAL_STRING("9:41", formatClock(9, 41).c_str());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_sweep_angle_wraps);
@@ -271,5 +281,6 @@ int main(int, char**) {
     RUN_TEST(test_tap_release_bounce_ignored);
     RUN_TEST(test_tap_spam);
     RUN_TEST(test_tap_rollover);
+    RUN_TEST(test_format_clock);
     return UNITY_END();
 }

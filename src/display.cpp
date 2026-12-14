@@ -12,6 +12,9 @@ constexpr uint16_t BG_COL = ((0x0D & 0xF8) << 8) | ((0x02 & 0xFC) << 3) | (0x08 
 void displayBegin() {
   tft.init();
   tft.setRotation(1);  // 320x240 landscape
+#ifdef DISPLAY_INVERT
+  tft.invertDisplay(true);  // two-port boards: panel shows inverted colours otherwise
+#endif
   tft.fillScreen(BG_COL);
   for (TFT_eSprite* b : {&bandA, &bandB}) {
     b->setColorDepth(16);

@@ -37,9 +37,16 @@ old router comes back.
 `pio` isn't on PATH, so use its full path. Run these from the `lullasweep` folder.
 Close any serial monitor before uploading.
 
+Pick the build environment for the board:
+
+- `cyd2usb` - **Lulla's board** (ESP32-2432S028 with both micro-USB and USB-C). Same as
+  `cyd` plus colour inversion and crisper photos for its panel. Flash it over the
+  micro-USB port (USB-C only works with a USB-A-to-C cable on these boards).
+- `cyd` - the single USB-C "ESP32-32E" board LullaSweep was developed on.
+
 ```powershell
-# Build and upload to the board
-& "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run -e cyd -t upload
+# Build and upload to Lulla's board
+& "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run -e cyd2usb -t upload
 # Watch serial output (Ctrl+C to quit)
 & "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" device monitor -b 115200
 ```
@@ -68,9 +75,10 @@ The unit tests (`test_messages_fit`) check all three rules.
 | Radar colors (sweep, heart, blips, clock) | top of `src/radar_scene.cpp` |
 | Loadout colors (smoke, crate, card) | top of `src/loadout_scene.cpp` |
 | Loadout timings | `lib/core/loadout.h` |
+| Crisp photo strength (cyd2usb) | `CRISP_CUTOFF`, `CRISP_SHARPEN` in `tools/make_assets.py` |
 | Time zone, setup network name | `TZ_NY`, `AP_NAME` in `src/net.cpp` |
 
-Note: on this board the RGB LED shows blue rather than pink.
+Note: on the `cyd` dev board the RGB LED shows blue rather than pink.
 
 ## Regenerating the art
 

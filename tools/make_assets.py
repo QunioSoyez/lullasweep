@@ -54,6 +54,10 @@ GAMMA = 0.9                 # < 1 brightens midtones, > 1 darkens them
 MID_POINT = 128             # luminance that maps exactly to DUO_MID
 SUPERSAMPLE = 4             # for smooth rings and mask edge
 
+# ---- Crisp photo variant (cyd2usb build: its panel flattens the photo's midtones) ----
+CRISP_CUTOFF = 3            # stronger autocontrast clip than AUTOCONTRAST_CUTOFF
+CRISP_SHARPEN = dict(radius=1.5, percent=140, threshold=2)  # UnsharpMask on luminance
+
 
 def pixels(im):
     """Flat pixel list; works on old and new Pillow."""
@@ -93,21 +97,23 @@ def round_mask(size, inset=0.0):
     return m.resize((size, size), Image.LANCZOS)
 
 
-def tinted_photo(size):
+def tinted_photo(size, crisp=False):
     im = Image.open(SRC).convert("RGB")
     im = ImageOps.fit(im, (size, size), Image.LANCZOS, centering=(0.5, 0.5))
-    lum = ImageOps.autocontrast(im.convert("L"), cutoff=AUTOCONTRAST_CUTOFF)
+    lum = ImageOps.autocontrast(im.convert("L"), cutoff=CRISP_CUTOFF if crisp else AUTOCONTRAST_CUTOFF)
+    if crisp:
+        lum = lum.filter(ImageFilter.UnsharpMask(**CRISP_SHARPEN))
     lut = duotone_lut()
     tinted = Image.new("RGB", (size, size))
     tinted.putdata([lut[v] for v in pixels(lum)])
     return tinted
 
 
-def framed_photo(size, ring, ring_col, under_col):
+def framed_photo(size, ring, ring_col, under_col, crisp=False):
     """Round tinted photo with a pink ring, pre-composited on a solid colour."""
     out = Image.new("RGB", (size, size), under_col)
     out.paste(Image.new("RGB", (size, size), ring_col), (0, 0), round_mask(size))
-    out.paste(tinted_photo(size), (0, 0), round_mask(size, inset=ring))
+    out.paste(tinted_photo(size, crisp), (0, 0), round_mask(size, inset=ring))
     return out
 
 
@@ -181,6 +187,8 @@ def main():
     heart = make_heart()
     splash = framed_photo(SPLASH, SPLASH_RING, SWEEP, BG)
     card = framed_photo(CARD_PHOTO, 2, SWEEP, CARD)
+    splash_c = framed_photo(SPLASH, SPLASH_RING, SWEEP, BG, crisp=True)
+    card_c = framed_photo(CARD_PHOTO, 2, SWEEP, CARD, crisp=True)
     angles = make_angle_lut()
 
     header(OUT / "radar_bg.h", "RADAR_BG", lambda f: (
@@ -194,8 +202,13 @@ def main():
     header(OUT / "photo.h", "PHOTO", lambda f: (
         f.write("// Plain RGB565 (use with setSwapBytes(true) / pushImage)\n"),
         f.write(f"#define SPLASH_SIZE {SPLASH}\n#define CARD_PHOTO_SIZE {CARD_PHOTO}\n\n"),
+        f.write("#ifdef DISPLAY_INVERT  // cyd2usb board: crisper photos for its flatter panel\n\n"),
+        write_array(f, "uint16_t", "splash_photo", [rgb565(p) for p in pixels(splash_c)], 16, "0x{:04X}"),
+        write_array(f, "uint16_t", "card_photo", [rgb565(p) for p in pixels(card_c)], 16, "0x{:04X}"),
+        f.write("#else\n\n"),
         write_array(f, "uint16_t", "splash_photo", [rgb565(p) for p in pixels(splash)], 16, "0x{:04X}"),
-        write_array(f, "uint16_t", "card_photo", [rgb565(p) for p in pixels(card)], 16, "0x{:04X}")))
+        write_array(f, "uint16_t", "card_photo", [rgb565(p) for p in pixels(card)], 16, "0x{:04X}"),
+        f.write("#endif\n\n")))
     header(OUT / "angle_lut.h", "ANGLE_LUT", lambda f: (
         f.write(f"#define ANGLE_LUT_SIZE {LUT}\n#define ANGLE_LUT_X {CX - LUT // 2}\n#define ANGLE_LUT_Y {CY - LUT // 2}\n\n"),
         write_array(f, "uint8_t", "angle_lut", angles, 24, "{}")))
@@ -208,6 +221,14 @@ def main():
     cp = Image.new("RGB", (CARD_PHOTO + 40, CARD_PHOTO + 40), CARD)
     cp.paste(card, (20, 20))
     cp.resize((cp.width * 4, cp.height * 4), Image.NEAREST).save(PREV / "preview_card_photo.png")
+
+    # normal vs crisp side by side (splash on top, card below), 2x
+    cmp_ = Image.new("RGB", (SPLASH * 2 + 30, SPLASH + CARD_PHOTO * 2 + 40), CARD)
+    cmp_.paste(Image.new("RGB", (cmp_.width, SPLASH + 20), BG), (0, 0))
+    cmp_.paste(splash, (10, 10)); cmp_.paste(splash_c, (SPLASH + 20, 10))
+    cmp_.paste(card.resize((CARD_PHOTO * 2,) * 2, Image.NEAREST), (10 + SPLASH // 2 - CARD_PHOTO, SPLASH + 30))
+    cmp_.paste(card_c.resize((CARD_PHOTO * 2,) * 2, Image.NEAREST), (SPLASH + 20 + SPLASH // 2 - CARD_PHOTO, SPLASH + 30))
+    cmp_.resize((cmp_.width * 2, cmp_.height * 2), Image.NEAREST).save(PREV / "preview_crisp_compare.png")
 
     screen = bg.copy()
     px = screen.load()
